@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { renderContentState } from '../src/lib/twitter-client-utils.js';
 
+function hasLoneSurrogate(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const codeUnit = value.charCodeAt(index);
+    if (codeUnit >= 0xd800 && codeUnit <= 0xdbff) {
+      const nextCodeUnit = value.charCodeAt(index + 1);
+      if (nextCodeUnit < 0xdc00 || nextCodeUnit > 0xdfff) {
+        return true;
+      }
+      index += 1;
+    } else if (codeUnit >= 0xdc00 && codeUnit <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
 describe('renderContentState', () => {
   it('returns undefined for undefined input', () => {
     expect(renderContentState(undefined)).toBeUndefined();
@@ -233,6 +249,79 @@ describe('renderContentState', () => {
       ],
     });
     expect(result).toBe('Check out this [link](https://example.com) for more info');
+  });
+
+  it('keeps an emoji before a link intact', () => {
+    const result = renderContentState({
+      blocks: [
+        {
+          key: '1',
+          type: 'unstyled',
+          text: "If video is your jam, 👉 here's the full walkthrough.",
+          entityRanges: [{ key: 1, offset: 23, length: 28 }],
+        },
+      ],
+      entityMap: {
+        1: {
+          type: 'LINK',
+          mutability: 'Mutable',
+          data: { url: 'https://www.youtube.com/watch?v=3TL8Ez66I3o' },
+        },
+      },
+    });
+
+    expect(result).toBe(
+      "If video is your jam, 👉[ here's the full walkthrough](https://www.youtube.com/watch?v=3TL8Ez66I3o).",
+    );
+    expect(hasLoneSurrogate(result ?? '')).toBe(false);
+  });
+
+  it('keeps an emoji inside link text intact', () => {
+    const result = renderContentState({
+      blocks: [
+        {
+          key: '1',
+          type: 'unstyled',
+          text: 'Download Untralytics YOLO 26 🤗→',
+          entityRanges: [{ key: 12, offset: 29, length: 2 }],
+        },
+      ],
+      entityMap: {
+        12: {
+          type: 'LINK',
+          mutability: 'Mutable',
+          data: { url: 'https://platform.ultralytics.com/ultralytics/yolo26' },
+        },
+      },
+    });
+
+    expect(result).toBe(
+      'Download Untralytics YOLO 26 [🤗→](https://platform.ultralytics.com/ultralytics/yolo26)',
+    );
+    expect(hasLoneSurrogate(result ?? '')).toBe(false);
+  });
+
+  it('converts offsets after several astral characters', () => {
+    const result = renderContentState({
+      blocks: [
+        {
+          key: '1',
+          type: 'unstyled',
+          text: '👉🤗📺 linked text',
+          entityRanges: [{ key: 0, offset: 4, length: 11 }],
+        },
+      ],
+      entityMap: {
+        0: {
+          type: 'LINK',
+          mutability: 'Mutable',
+          data: { url: 'https://example.com' },
+        },
+      },
+    });
+
+    expect(result).toBe('👉🤗📺 [linked text](https://example.com)');
+    expect(hasLoneSurrogate(result ?? '')).toBe(false);
   });
 
   it('renders IMAGE entity as placeholder', () => {

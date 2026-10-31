@@ -122,6 +122,21 @@ interface ContentState {
 }
 
 /**
+ * X's content-state ranges count Unicode code points, while JavaScript string
+ * offsets count UTF-16 code units. Keep a boundary table for converting the
+ * former to the latter without ever landing between a surrogate pair.
+ */
+function codePointBoundaries(text: string): number[] {
+  const boundaries = [0];
+  let codeUnitOffset = 0;
+  for (const codePoint of text) {
+    codeUnitOffset += codePoint.length;
+    boundaries.push(codeUnitOffset);
+  }
+  return boundaries;
+}
+
+/**
  * Renders a Draft.js content_state into readable markdown/text format.
  * Handles blocks (paragraphs, headers, lists) and entities (code blocks, links, tweets, dividers).
  */
@@ -248,6 +263,7 @@ export function renderContentState(contentState: ContentState | undefined): stri
  */
 function renderBlockText(block: ContentBlock, entityMap: Map<number, EntityValue>): string {
   let text = block.text;
+  const boundaries = codePointBoundaries(text);
 
   // Handle LINK entities by appending URL in markdown format
   // Process in reverse order to not mess up offsets
@@ -261,9 +277,11 @@ function renderBlockText(block: ContentBlock, entityMap: Map<number, EntityValue
   for (const range of linkRanges) {
     const entity = entityMap.get(range.key);
     if (entity?.data.url) {
-      const linkText = text.slice(range.offset, range.offset + range.length);
+      const start = boundaries[range.offset] ?? text.length;
+      const end = boundaries[range.offset + range.length] ?? text.length;
+      const linkText = text.slice(start, end);
       const markdownLink = `[${linkText}](${entity.data.url})`;
-      text = text.slice(0, range.offset) + markdownLink + text.slice(range.offset + range.length);
+      text = text.slice(0, start) + markdownLink + text.slice(end);
     }
   }
 

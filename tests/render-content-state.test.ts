@@ -251,6 +251,32 @@ describe('renderContentState', () => {
     expect(result).toBe('Check out this [link](https://example.com) for more info');
   });
 
+  it('skips link ranges that are out of bounds or overlap an applied one', () => {
+    const link = (url: string) => ({ type: 'LINK', mutability: 'Mutable', data: { url } });
+    const render = (entityRanges: Array<{ key: number; offset: number; length: number }>) =>
+      renderContentState({
+        blocks: [{ key: '1', type: 'unstyled', text: 'ab 👉 cd ef', entityRanges }],
+        entityMap: { 1: link('https://a.example'), 2: link('https://b.example') },
+      });
+
+    expect(render([{ key: 1, offset: 9, length: 5 }])).toBe('ab 👉 cd ef'); // past the end
+    expect(render([{ key: 1, offset: -2, length: 3 }])).toBe('ab 👉 cd ef'); // negative
+    // nested: the later (higher-offset) range wins, the enclosing one is skipped
+    expect(
+      render([
+        { key: 1, offset: 3, length: 4 },
+        { key: 2, offset: 5, length: 2 },
+      ]),
+    ).toBe('ab 👉 [cd](https://b.example) ef');
+    // disjoint ranges both apply, emoji intact
+    expect(
+      render([
+        { key: 1, offset: 0, length: 2 },
+        { key: 2, offset: 8, length: 2 },
+      ]),
+    ).toBe('[ab](https://a.example) 👉 cd [ef](https://b.example)');
+  });
+
   it('keeps an emoji before a link intact', () => {
     const result = renderContentState({
       blocks: [
@@ -295,9 +321,7 @@ describe('renderContentState', () => {
       },
     });
 
-    expect(result).toBe(
-      'Download Untralytics YOLO 26 [🤗→](https://platform.ultralytics.com/ultralytics/yolo26)',
-    );
+    expect(result).toBe('Download Untralytics YOLO 26 [🤗→](https://platform.ultralytics.com/ultralytics/yolo26)');
     expect(hasLoneSurrogate(result ?? '')).toBe(false);
   });
 

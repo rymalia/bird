@@ -274,11 +274,27 @@ function renderBlockText(block: ContentBlock, entityMap: Map<number, EntityValue
     })
     .sort((a, b) => b.offset - a.offset);
 
+  // Ranges come from X: skip any that is out of bounds, or that overlaps one already
+  // applied (its offsets would point into inserted markdown).
+  const lastBoundary = boundaries.length - 1;
+  let appliedFrom = Number.POSITIVE_INFINITY;
   for (const range of linkRanges) {
     const entity = entityMap.get(range.key);
+    const { offset, length } = range;
+    if (
+      !Number.isInteger(offset) ||
+      !Number.isInteger(length) ||
+      offset < 0 ||
+      length < 0 ||
+      offset + length > lastBoundary ||
+      offset + length > appliedFrom
+    ) {
+      continue;
+    }
     if (entity?.data.url) {
-      const start = boundaries[range.offset] ?? text.length;
-      const end = boundaries[range.offset + range.length] ?? text.length;
+      const start = boundaries[offset];
+      const end = boundaries[offset + length];
+      appliedFrom = offset;
       const linkText = text.slice(start, end);
       const markdownLink = `[${linkText}](${entity.data.url})`;
       text = text.slice(0, start) + markdownLink + text.slice(end);

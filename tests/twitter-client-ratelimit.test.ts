@@ -53,10 +53,10 @@ const tweetPayload = (id = '12345') => ({
   },
 });
 
-const response = (body: unknown, status = 200): Response =>
+const response = (body: unknown, status = 200, headers: HeadersInit = rateLimitHeaders): Response =>
   new Response(typeof body === 'string' ? body : JSON.stringify(body), {
     status,
-    headers: rateLimitHeaders,
+    headers,
   });
 
 const readLogs = (stderr: { mock: { calls: unknown[][] } }): RateLimitLog[] =>
@@ -231,6 +231,43 @@ describe('TwitterClient rate-limit debug logging', () => {
       expectLog(log as RateLimitLog, { operation: 'discovery:page', method: 'GET', status: 200 });
     }
     expectLog(logs[4] as RateLimitLog, { operation: 'discovery:bundle', method: 'GET', status: 200 });
+    expect(stdout).not.toHaveBeenCalled();
+  });
+
+  it('preserves discovery and GraphQL results for an out-of-range reset', async () => {
+    process.env.BIRD_DEBUG_RATELIMIT = '1';
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const stdout = vi.spyOn(process.stdout, 'write');
+    const headers = { ...rateLimitHeaders, 'x-rate-limit-reset': '99999999999999999999' };
+    const html = '<script src="https://abs.twimg.com/responsive-web/client-web/main.test.js"></script>';
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/TweetDetail')) {
+        return response(tweetPayload(), 200, headers);
+      }
+      if (url.startsWith('https://x.com/')) {
+        return response(html, 200, headers);
+      }
+      if (url === 'https://abs.twimg.com/responsive-web/client-web/main.test.js') {
+        return response('e.exports={queryId:"AAA",operationName:"CreateTweet"}', 200, headers);
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const discovery = await discoverQueryIds({ targets: ['CreateTweet'], deadlineMs: 1000 });
+    const result = await new TwitterClient({ cookies: validCookies }).getTweet('12345');
+
+    expect(discovery.discovered.get('CreateTweet')).toEqual({
+      queryId: 'AAA',
+      bundle: 'main.test.js',
+    });
+    expect(result).toMatchObject({
+      success: true,
+      tweet: { text: 'Tweet body survives logging' },
+    });
+    const logs = readLogs(stderr);
+    expect(logs).toHaveLength(6);
+    expect(logs.every((log) => log.resetAt === null)).toBe(true);
     expect(stdout).not.toHaveBeenCalled();
   });
 

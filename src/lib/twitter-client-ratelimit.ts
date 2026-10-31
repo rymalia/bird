@@ -67,17 +67,29 @@ export function logRateLimit(
     return;
   }
 
-  const reset = response.headers?.get('x-rate-limit-reset');
-  console.error(
-    `[bird][debug][ratelimit] ${JSON.stringify({
-      operation: operationHint ?? getRateLimitOperation(url, init),
-      method: init.method?.toUpperCase() ?? 'GET',
-      status: response.status,
-      limit: response.headers?.get('x-rate-limit-limit') ?? null,
-      remaining: response.headers?.get('x-rate-limit-remaining') ?? null,
-      reset: reset ?? null,
-      resetAt: reset && RESET_SECONDS_REGEX.test(reset) ? new Date(Number(reset) * 1000).toISOString() : null,
-      at: new Date().toISOString(),
-    })}`,
-  );
+  try {
+    const reset = response.headers?.get('x-rate-limit-reset');
+    let resetAt: string | null = null;
+    if (reset && RESET_SECONDS_REGEX.test(reset)) {
+      const resetDate = new Date(Number(reset) * 1000);
+      if (!Number.isNaN(resetDate.getTime())) {
+        resetAt = resetDate.toISOString();
+      }
+    }
+
+    console.error(
+      `[bird][debug][ratelimit] ${JSON.stringify({
+        operation: operationHint ?? getRateLimitOperation(url, init),
+        method: init.method?.toUpperCase() ?? 'GET',
+        status: response.status,
+        limit: response.headers?.get('x-rate-limit-limit') ?? null,
+        remaining: response.headers?.get('x-rate-limit-remaining') ?? null,
+        reset: reset ?? null,
+        resetAt,
+        at: new Date().toISOString(),
+      })}`,
+    );
+  } catch {
+    // Debug logging must never affect the request outcome.
+  }
 }

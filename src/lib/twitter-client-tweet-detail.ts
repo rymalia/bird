@@ -28,6 +28,30 @@ import {
 } from './twitter-client-utils.js';
 
 /** Options for tweet fetching methods */
+
+/**
+ * With BIRD_DEBUG_RATELIMIT=1, print one stderr line per TweetDetail response with X's
+ * rate-limit headers (stdout JSON is unchanged), so callers can measure the real limit.
+ */
+function logRateLimit(operation: string, method: string, response: Response): void {
+  if (process.env.BIRD_DEBUG_RATELIMIT !== '1') {
+    return;
+  }
+  const reset = response.headers.get('x-rate-limit-reset');
+  console.error(
+    `[bird][debug][ratelimit] ${JSON.stringify({
+      operation,
+      method,
+      status: response.status,
+      limit: response.headers.get('x-rate-limit-limit'),
+      remaining: response.headers.get('x-rate-limit-remaining'),
+      reset,
+      resetAt: reset && /^\d+$/.test(reset) ? new Date(Number(reset) * 1000).toISOString() : null,
+      at: new Date().toISOString(),
+    })}`,
+  );
+}
+
 export interface TweetFetchOptions {
   /** Include raw GraphQL response in `_raw` field */
   includeRaw?: boolean;
@@ -262,6 +286,7 @@ export function withTweetDetails<TBase extends AbstractConstructor<TwitterClient
               method: 'GET',
               headers: this.getHeaders(),
             });
+            logRateLimit('TweetDetail', 'GET', response);
 
             if (response.status !== 404) {
               return await parseResponse(response);
@@ -274,6 +299,7 @@ export function withTweetDetails<TBase extends AbstractConstructor<TwitterClient
               headers: this.getHeaders(),
               body: JSON.stringify({ variables, features, queryId }),
             });
+            logRateLimit('TweetDetail', 'POST', postResponse);
 
             if (postResponse.status !== 404) {
               return await parseResponse(postResponse);

@@ -72,11 +72,15 @@ export function withEngagement<TBase extends AbstractConstructor<TwitterClientBa
           });
 
           if (response.status === 404) {
-            const retry = await this.fetchWithTimeout(TWITTER_GRAPHQL_POST_URL, {
-              method: 'POST',
-              headers: buildHeaders(),
-              body,
-            }, operationName);
+            const retry = await this.fetchWithTimeout(
+              TWITTER_GRAPHQL_POST_URL,
+              {
+                method: 'POST',
+                headers: buildHeaders(),
+                body,
+              },
+              operationName,
+            );
 
             return parseResponse(retry);
           }

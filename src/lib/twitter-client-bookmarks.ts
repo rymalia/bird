@@ -59,11 +59,15 @@ export function withBookmarks<TBase extends AbstractConstructor<TwitterClientBas
           });
 
           if (response.status === 404) {
-            const retry = await this.fetchWithTimeout(TWITTER_GRAPHQL_POST_URL, {
-              method: 'POST',
-              headers: buildHeaders(),
-              body,
-            }, 'DeleteBookmark');
+            const retry = await this.fetchWithTimeout(
+              TWITTER_GRAPHQL_POST_URL,
+              {
+                method: 'POST',
+                headers: buildHeaders(),
+                body,
+              },
+              'DeleteBookmark',
+            );
 
             return parseResponse(retry);
           }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { logRateLimit } from './twitter-client-ratelimit.js';
 
 const DEFAULT_CACHE_FILENAME = 'query-ids-cache.json';
 const DEFAULT_TTL_MS: number = 24 * 60 * 60 * 1000;
@@ -114,12 +115,14 @@ async function fetchText(
   extraHeaders: Record<string, string> = {},
   signal?: AbortSignal,
   redirect?: RequestInit['redirect'],
+  operation = 'discovery',
 ): Promise<string> {
   const response = await fetchImpl(url, {
     headers: { ...HEADERS, ...extraHeaders },
     signal,
     redirect,
   });
+  logRateLimit(url, { method: 'GET' }, response, operation);
   if (!response.ok) {
     const body = await response.text().catch(() => '');
     throw new Error(`HTTP ${response.status} for ${url}: ${body.slice(0, 120)}`);
@@ -213,9 +216,10 @@ async function fetchForDiscovery(
   context: DiscoveryContext,
   headers: Record<string, string> = {},
   redirect?: RequestInit['redirect'],
+  operation = 'discovery',
 ): Promise<string> {
   return Promise.race([
-    fetchText(fetchImpl, url, headers, context.signal, redirect),
+    fetchText(fetchImpl, url, headers, context.signal, redirect, operation),
     context.deadline.then(() => {
       throw new Error('Query ID discovery deadline exceeded');
     }),
@@ -276,6 +280,7 @@ async function discoverBundles(
         context,
         { cookie: cookieHeader },
         'manual',
+        'discovery:page',
       );
       const bundles = [...new Set([...html.matchAll(BUNDLE_URL_REGEX)].map((match) => match[0]))];
       if (bundles.length > 0) {
@@ -296,7 +301,7 @@ async function discoverBundles(
       break;
     }
     try {
-      const html = await fetchForDiscovery(fetchImpl, page, context);
+      const html = await fetchForDiscovery(fetchImpl, page, context, {}, undefined, 'discovery:page');
       for (const match of html.matchAll(BUNDLE_URL_REGEX)) {
         bundles.add(match[0]);
       }
@@ -365,7 +370,7 @@ async function fetchAndExtract(
       Promise.all(
         chunk.map(async (url) => {
           try {
-            contents.set(url, await fetchForDiscovery(fetchImpl, url, context));
+            contents.set(url, await fetchForDiscovery(fetchImpl, url, context, {}, undefined, 'discovery:bundle'));
           } catch {
             // Ignore failed bundles and continue with the remaining sources.
           }

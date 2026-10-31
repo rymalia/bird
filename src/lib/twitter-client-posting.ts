@@ -93,11 +93,15 @@ export function withPosting<TBase extends AbstractConstructor<TwitterClientBase>
           });
 
           if (response.status === 404) {
-            const retry = await this.fetchWithTimeout(TWITTER_GRAPHQL_POST_URL, {
-              method: 'POST',
-              headers: { ...this.getHeaders(), referer: 'https://x.com/compose/post' },
-              body,
-            }, 'CreateTweet');
+            const retry = await this.fetchWithTimeout(
+              TWITTER_GRAPHQL_POST_URL,
+              {
+                method: 'POST',
+                headers: { ...this.getHeaders(), referer: 'https://x.com/compose/post' },
+                body,
+              },
+              'CreateTweet',
+            );
 
             if (!retry.ok) {
               const text = await retry.text();

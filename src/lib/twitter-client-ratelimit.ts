@@ -2,16 +2,35 @@ type RateLimitResponse = Pick<Response, 'status'> & {
   headers?: Pick<Headers, 'get'>;
 };
 
+type RateLimitRequest = Pick<RequestInit, 'method' | 'body'>;
+const JSON_SUFFIX_REGEX = /\.json$/i;
+const RESET_SECONDS_REGEX = /^\d+$/;
+
+function getBodyParameter(body: RequestInit['body'], name: string): string | null {
+  if (typeof body === 'string') {
+    return new URLSearchParams(body).get(name);
+  }
+  if (body instanceof URLSearchParams) {
+    return body.get(name);
+  }
+  if (typeof FormData !== 'undefined' && body instanceof FormData) {
+    const value = body.get(name);
+    return typeof value === 'string' ? value : null;
+  }
+  return null;
+}
+
 /**
  * Return the operation represented by an X request URL.
  *
  * GraphQL URLs end in /<query-id>/<Operation>. For REST-style endpoints, use
- * the endpoint path without its .json suffix so the label remains useful when
- * there is no GraphQL operation name.
+ * the API version and endpoint path without transport-specific prefixes or its
+ * .json suffix. Upload requests include their command when it is available.
  */
-export function getRateLimitOperation(url: string): string {
+export function getRateLimitOperation(url: string, init?: Pick<RequestInit, 'body'>): string {
   try {
-    const pathname = new URL(url).pathname;
+    const parsedUrl = new URL(url);
+    const pathname = parsedUrl.pathname;
     const segments = pathname.split('/').filter(Boolean);
     const graphqlIndex = segments.lastIndexOf('graphql');
 
@@ -19,8 +38,16 @@ export function getRateLimitOperation(url: string): string {
       return segments[graphqlIndex + 2] ?? 'graphql';
     }
 
-    const endpoint = segments.join('/');
-    return endpoint.replace(/\.json$/i, '') || 'unknown';
+    const isUpload = parsedUrl.hostname === 'upload.twitter.com' || pathname.endsWith('/media/upload.json');
+    if (isUpload) {
+      const command = parsedUrl.searchParams.get('command') ?? getBodyParameter(init?.body, 'command');
+      return command ? `upload/${command.toUpperCase()}` : 'upload';
+    }
+
+    const apiPrefixIndex = segments.findIndex((segment, index) => segment === 'api' && segments[index - 1] === 'i');
+    const endpointSegments = apiPrefixIndex >= 0 ? segments.slice(apiPrefixIndex + 1) : segments;
+    const endpoint = endpointSegments.join('/');
+    return endpoint.replace(JSON_SUFFIX_REGEX, '') || 'unknown';
   } catch {
     return 'unknown';
   }
@@ -32,7 +59,7 @@ export function getRateLimitOperation(url: string): string {
  */
 export function logRateLimit(
   url: string,
-  init: Pick<RequestInit, 'method'>,
+  init: RateLimitRequest,
   response: RateLimitResponse,
   operationHint?: string,
 ): void {
@@ -43,13 +70,13 @@ export function logRateLimit(
   const reset = response.headers?.get('x-rate-limit-reset');
   console.error(
     `[bird][debug][ratelimit] ${JSON.stringify({
-      operation: operationHint ?? getRateLimitOperation(url),
+      operation: operationHint ?? getRateLimitOperation(url, init),
       method: init.method?.toUpperCase() ?? 'GET',
       status: response.status,
       limit: response.headers?.get('x-rate-limit-limit') ?? null,
       remaining: response.headers?.get('x-rate-limit-remaining') ?? null,
       reset: reset ?? null,
-      resetAt: reset && /^\d+$/.test(reset) ? new Date(Number(reset) * 1000).toISOString() : null,
+      resetAt: reset && RESET_SECONDS_REGEX.test(reset) ? new Date(Number(reset) * 1000).toISOString() : null,
       at: new Date().toISOString(),
     })}`,
   );

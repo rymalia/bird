@@ -63,7 +63,7 @@ export function withBookmarks<TBase extends AbstractConstructor<TwitterClientBas
               method: 'POST',
               headers: buildHeaders(),
               body,
-            });
+            }, 'DeleteBookmark');
 
             return parseResponse(retry);
           }

@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { runtimeQueryIds } from './runtime-query-ids.js';
 import { type OperationName, QUERY_IDS, TARGET_QUERY_ID_OPERATIONS } from './twitter-client-constants.js';
+import { logRateLimit } from './twitter-client-ratelimit.js';
 import type { CurrentUserResult, TwitterClientOptions } from './twitter-client-types.js';
 import { normalizeQuoteDepth } from './twitter-client-utils.js';
 
@@ -87,15 +88,19 @@ export abstract class TwitterClientBase {
     return Array.from(new Set([primary, 'M1jEez78PEfVfbQLvlWMvQ', '5h0kNbk3ii97rmfY6CdgAA', 'Tp1sewRU1AsZpBWhqCZicQ']));
   }
 
-  protected async fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  protected async fetchWithTimeout(url: string, init: RequestInit, operationHint?: string): Promise<Response> {
     if (!this.timeoutMs || this.timeoutMs <= 0) {
-      return fetch(url, init);
+      const response = await fetch(url, init);
+      logRateLimit(url, init, response, operationHint);
+      return response;
     }
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      return await fetch(url, { ...init, signal: controller.signal });
+      const response = await fetch(url, { ...init, signal: controller.signal });
+      logRateLimit(url, init, response, operationHint);
+      return response;
     } finally {
       clearTimeout(timeoutId);
     }

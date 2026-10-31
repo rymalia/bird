@@ -97,7 +97,7 @@ export function withPosting<TBase extends AbstractConstructor<TwitterClientBase>
               method: 'POST',
               headers: { ...this.getHeaders(), referer: 'https://x.com/compose/post' },
               body,
-            });
+            }, 'CreateTweet');
 
             if (!retry.ok) {
               const text = await retry.text();

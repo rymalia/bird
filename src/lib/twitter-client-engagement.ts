@@ -76,7 +76,7 @@ export function withEngagement<TBase extends AbstractConstructor<TwitterClientBa
               method: 'POST',
               headers: buildHeaders(),
               body,
-            });
+            }, operationName);
 
             return parseResponse(retry);
           }

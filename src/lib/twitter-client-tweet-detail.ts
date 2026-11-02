@@ -25,6 +25,7 @@ import {
   mapTweetResult,
   parseTweetsFromInstructions,
   unwrapTweetResult,
+  visibilityWrapperOf,
 } from './twitter-client-utils.js';
 
 /** Options for tweet fetching methods */
@@ -318,15 +319,21 @@ export function withTweetDetails<TBase extends AbstractConstructor<TwitterClient
       }
 
       const instructions = response.data.threaded_conversation_with_injections_v2?.instructions;
-      const rootResult = unwrapTweetResult(
-        (response.data.tweetResult as { result?: GraphqlTweetResult } | undefined)?.result,
-      );
+      const rawRootResult = (response.data.tweetResult as { result?: GraphqlTweetResult } | undefined)?.result;
+      const rootResult = unwrapTweetResult(rawRootResult);
       const focalEntry = rootResult ? undefined : findFocalTweetEntry(instructions, tweetId);
       const focalResult = rootResult ?? findTweetInInstructions(instructions, tweetId);
+      const rawFocalEntryResult = focalEntry?.content?.itemContent?.tweet_results?.result;
       // Fall back to the focal entry so visibility-wrapped tweets (rest_id on .tweet) still map.
-      const tweetResult = focalResult ?? unwrapTweetResult(focalEntry?.content?.itemContent?.tweet_results?.result);
+      const tweetResult = focalResult ?? unwrapTweetResult(rawFocalEntryResult);
 
       const mapped = mapTweetResult(tweetResult, { quoteDepth: this.quoteDepth, includeRaw });
+      const visibility = includeRaw
+        ? visibilityWrapperOf(rootResult ? rawRootResult : focalResult ? undefined : rawFocalEntryResult)
+        : undefined;
+      if (mapped && visibility) {
+        mapped._rawVisibility = visibility;
+      }
       if (mapped && (focalResult || mapped.id === tweetId)) {
         if (tweetResult?.article) {
           const title = firstText(tweetResult.article.article_results?.result?.title, tweetResult.article.title);

@@ -109,6 +109,18 @@ describe('TwitterClient getTweet failure classification', () => {
 
       expect(result.success).toBe(true);
       expect(result.tweet?.id).toBe(FOCAL_ID);
+      expect(result.tweet?._rawVisibility).toBeUndefined();
+    });
+
+    it('keeps the focal visibility wrapper beside _raw with includeRaw', async () => {
+      const limitedActionResults = { limited_actions: [{ action: 'Reply' }] };
+      const wrapped = { __typename: 'TweetWithVisibilityResults', tweet: tweetResult(FOCAL_ID), limitedActionResults };
+      mockFetch.mockResolvedValueOnce(jsonResponse(conversation([focalEntry({ result: wrapped })])));
+
+      const result = await new TwitterClient({ cookies: validCookies }).getTweet(FOCAL_ID, { includeRaw: true });
+
+      expect(result.tweet?._raw?.rest_id).toBe(FOCAL_ID);
+      expect(result.tweet?._rawVisibility).toEqual({ __typename: 'TweetWithVisibilityResults', limitedActionResults });
     });
   });
 

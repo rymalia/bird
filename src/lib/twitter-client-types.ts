@@ -292,6 +292,8 @@ export interface TweetData {
   };
   // Raw GraphQL tweet result (only when includeRaw is enabled)
   _raw?: GraphqlTweetResult;
+  // Fields of a TweetWithVisibilityResults wrapper around `_raw`, minus `tweet` (only with includeRaw)
+  _rawVisibility?: Omit<GraphqlTweetResult, 'tweet'>;
 }
 
 export interface TweetWithMeta extends TweetData {

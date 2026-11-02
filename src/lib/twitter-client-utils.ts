@@ -517,6 +517,20 @@ export function unwrapTweetResult(result: GraphqlTweetResult | undefined): Graph
   return result;
 }
 
+/**
+ * The fields of a TweetWithVisibilityResults wrapper (limitedActionResults, …) minus the wrapped
+ * `tweet`, or undefined for an unwrapped result. `_raw` holds the post; this keeps the rest.
+ */
+export function visibilityWrapperOf(
+  result: GraphqlTweetResult | undefined,
+): Omit<GraphqlTweetResult, 'tweet'> | undefined {
+  if (!result?.tweet) {
+    return undefined;
+  }
+  const { tweet: _inner, ...wrapper } = result;
+  return wrapper;
+}
+
 export interface MapTweetResultOptions {
   quoteDepth: number;
   includeRaw?: boolean;
@@ -655,8 +669,10 @@ export function collectTweetResultsFromEntry(entry: {
 }): GraphqlTweetResult[] {
   const results: GraphqlTweetResult[] = [];
   const pushResult = (result?: GraphqlTweetResult) => {
-    if (result?.rest_id) {
-      results.push(result);
+    // TweetWithVisibilityResults keeps the post (and its rest_id) under `.tweet`. Return the
+    // wrapper itself so callers can keep its visibility metadata; they unwrap before mapping.
+    if (unwrapTweetResult(result)?.rest_id) {
+      results.push(result as GraphqlTweetResult);
     }
   };
 
@@ -755,15 +771,23 @@ export function parseTweetsFromInstructions(
       const results = collectTweetResultsFromEntry(entry);
       const bookmarkedAt = includeBookmarkedAt ? decodeBookmarkSortIndex(entry.sortIndex) : undefined;
       for (const result of results) {
-        const mapped = mapTweetResult(result, { quoteDepth, includeRaw });
+        const mapped = mapTweetResult(unwrapTweetResult(result), { quoteDepth, includeRaw });
         if (!mapped) {
           continue;
+        }
+        const visibility = includeRaw ? visibilityWrapperOf(result) : undefined;
+        if (visibility) {
+          mapped._rawVisibility = visibility;
         }
         const existing = seen.get(mapped.id);
         if (existing) {
           // A later bookmark entry can carry the save time an earlier copy of this tweet lacked.
           if (bookmarkedAt && !existing.bookmarkedAt) {
             existing.bookmarkedAt = bookmarkedAt;
+          }
+          // Likewise a later wrapped copy can carry visibility metadata the first copy lacked.
+          if (visibility && !existing._rawVisibility) {
+            existing._rawVisibility = visibility;
           }
           continue;
         }

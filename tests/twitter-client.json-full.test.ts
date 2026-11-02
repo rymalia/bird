@@ -164,6 +164,53 @@ describe('parseTweetsFromInstructions with includeRaw', () => {
     expect(tweets[0]._raw).toBeUndefined();
   });
 
+  it('unwraps TweetWithVisibilityResults entries instead of dropping them', () => {
+    // TweetDetail wraps posts that carry visibility metadata; the post itself sits under `.tweet`
+    // and the wrapper has no rest_id. Dropping it lost the focal post from `bird thread`.
+    const instructions = makeInstruction([
+      { id: '1', text: 'wrapped focal' },
+      { id: '2', text: 'plain reply' },
+    ]);
+    const holder = instructions[0].entries[0].content.itemContent.tweet_results as { result: unknown };
+    holder.result = { __typename: 'TweetWithVisibilityResults', tweet: holder.result };
+
+    const tweets = parseTweetsFromInstructions(instructions, { quoteDepth: 1 });
+
+    expect(tweets.map((t) => t.id)).toEqual(['1', '2']);
+    expect(tweets[0].text).toBe('wrapped focal');
+    expect(tweets[0]._rawVisibility).toBeUndefined();
+  });
+
+  it('keeps TweetWithVisibilityResults wrapper metadata beside _raw with includeRaw', () => {
+    const instructions = makeInstruction([
+      { id: '1', text: 'wrapped' },
+      { id: '2', text: 'plain' },
+    ]);
+    const holder = instructions[0].entries[0].content.itemContent.tweet_results as { result: unknown };
+    const limitedActionResults = { limited_actions: [{ action: 'Reply' }] };
+    holder.result = { __typename: 'TweetWithVisibilityResults', tweet: holder.result, limitedActionResults };
+
+    const tweets = parseTweetsFromInstructions(instructions, { quoteDepth: 1, includeRaw: true });
+
+    expect(tweets[0]._raw?.rest_id).toBe('1');
+    expect(tweets[0]._rawVisibility).toEqual({ __typename: 'TweetWithVisibilityResults', limitedActionResults });
+    expect(tweets[1]._rawVisibility).toBeUndefined();
+  });
+
+  it('keeps wrapper metadata when an unwrapped copy of the same tweet came first', () => {
+    const instructions = makeInstruction([
+      { id: '1', text: 'plain copy' },
+      { id: '1', text: 'wrapped copy' },
+    ]);
+    const holder = instructions[0].entries[1].content.itemContent.tweet_results as { result: unknown };
+    holder.result = { __typename: 'TweetWithVisibilityResults', tweet: holder.result, limitedActionResults: {} };
+
+    const tweets = parseTweetsFromInstructions(instructions, { quoteDepth: 1, includeRaw: true });
+
+    expect(tweets).toHaveLength(1);
+    expect(tweets[0]._rawVisibility?.__typename).toBe('TweetWithVisibilityResults');
+  });
+
   it('does not add bookmark timestamps without the explicit parser option', () => {
     const instructions = makeInstruction([{ id: '1', text: 'tweet 1' }]);
     (instructions[0].entries[0] as { sortIndex?: string }).sortIndex = '1880343906080247431';
